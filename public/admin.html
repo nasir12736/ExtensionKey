@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>License Admin Panel</title>
+  <style>
+    body { background: #0a0c10; color: #e5e7eb; font-family: system-ui, sans-serif; margin: 0; padding: 24px; }
+    .container { max-width: 1150px; margin: auto; }
+    h1 { color: #f5b942; margin-bottom: 20px; }
+    .card { background: #12161f; border: 1px solid #262d3d; border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+    input, button { padding: 10px 14px; border-radius: 8px; border: 1px solid #2d3748; background: #0a0c10; color: #fff; margin-right: 8px; }
+    button { background: #f5b942; color: #000; font-weight: 600; cursor: pointer; border: none; }
+    button:hover { opacity: 0.9; }
+    .btn-red { background: #ef4444; color: #fff; }
+    .btn-blue { background: #3b82f6; color: #fff; }
+    .btn-gray { background: #374151; color: #fff; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { padding: 12px; border-bottom: 1px solid #1f2937; text-align: left; }
+    th { color: #f5b942; }
+    .badge-active { color: #10b981; font-weight: bold; }
+    .badge-blocked { color: #ef4444; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Extension License Manager</h1>
+
+    <div class="card">
+      <input type="password" id="adminSecret" placeholder="Admin Secret Key" />
+      <button onclick="loadKeys()">Login / Refresh</button>
+    </div>
+
+    <div class="card">
+      <h3>Create New License Key</h3>
+      <input type="text" id="custName" placeholder="Customer Name" />
+      <input type="text" id="custContact" placeholder="Telegram / WhatsApp" />
+      <input type="number" id="days" value="30" placeholder="Days" style="width:80px" />
+      <input type="text" id="prefix" value="DEVX" placeholder="Prefix" style="width:90px" />
+      <button onclick="createKey()">Generate Key</button>
+    </div>
+
+    <div class="card">
+      <h3>All Customers & Keys</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Key</th>
+            <th>Customer</th>
+            <th>Status</th>
+            <th>Expiry</th>
+            <th>Device Lock</th>
+            <th>Last IP / Uses</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="keysTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const getSecret = () => document.getElementById('adminSecret').value;
+
+    async function api(url, method = 'GET', body = null) {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': getSecret() },
+        body: body ? JSON.stringify(body) : null
+      });
+      return res.json();
+    }
+
+    async function loadKeys() {
+      const data = await api('/admin/keys');
+      if (!data.ok) return alert(data.msg);
+      const tbody = document.getElementById('keysTable');
+      tbody.innerHTML = data.keys.map(k => `
+        <tr>
+          <td><code>${k.key}</code></td>
+          <td>${k.customerName}<br><small style="color:#9ca3af">${k.contact}</small></td>
+          <td class="${k.status === 'active' ? 'badge-active' : 'badge-blocked'}">${k.status.toUpperCase()}</td>
+          <td>${new Date(k.expiryDate).toLocaleDateString()}</td>
+          <td>${k.deviceId ? 'Locked' : 'Unbound'}</td>
+          <td>${k.lastIp}<br><small>${k.usageCount} checks</small></td>
+          <td>
+            <button class="btn-gray" onclick="toggle('${k._id}')">${k.status === 'active' ? 'Block' : 'Unblock'}</button>
+            <button class="btn-blue" onclick="resetDev('${k._id}')">Reset PC</button>
+            <button class="btn-red" onclick="delKey('${k._id}')">Del</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function createKey() {
+      const data = await api('/admin/create', 'POST', {
+        customerName: document.getElementById('custName').value,
+        contact: document.getElementById('custContact').value,
+        days: document.getElementById('days').value,
+        prefix: document.getElementById('prefix').value
+      });
+      if (data.ok) loadKeys();
+      else alert(data.msg);
+    }
+
+    async function toggle(id) { await api(`/admin/toggle-status/${id}`, 'POST'); loadKeys(); }
+    async function resetDev(id) { await api(`/admin/reset-device/${id}`, 'POST'); loadKeys(); }
+    async function delKey(id) { if (confirm('Delete this key?')) { await api(`/admin/delete/${id}`, 'DELETE'); loadKeys(); } }
+  </script>
+</body>
+</html>
