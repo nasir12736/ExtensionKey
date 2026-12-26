@@ -46,6 +46,9 @@ function authAdmin(req, res, next) {
   next();
 }
 
+// Express 4 doesn't catch rejected promises; without this a failed query crashes the server
+const wrap = (handler) => (req, res, next) => handler(req, res, next).catch(next);
+
 // ==========================================
 // 1. EXTENSION ENDPOINT (Customer Verification)
 // ==========================================
@@ -99,13 +102,13 @@ app.post('/api/verify', async (req, res) => {
 // ==========================================
 
 // Saari keys dekhein
-app.get('/admin/keys', authAdmin, async (req, res) => {
+app.get('/admin/keys', authAdmin, wrap(async (req, res) => {
   const keys = await License.find().sort({ createdAt: -1 });
   res.json({ ok: true, keys });
-});
+}));
 
 // Nayi key banayein
-app.post('/admin/create', authAdmin, async (req, res) => {
+app.post('/admin/create', authAdmin, wrap(async (req, res) => {
   const { customerName, contact, days, prefix } = req.body;
   const expiryDate = new Date();
   expiryDate.setDate(expiryDate.getDate() + Number(days || 30));
@@ -117,32 +120,42 @@ app.post('/admin/create', authAdmin, async (req, res) => {
     expiryDate
   });
   res.json({ ok: true, license: newLicense });
-});
+}));
 
 // Block / Unblock key
-app.post('/admin/toggle-status/:id', authAdmin, async (req, res) => {
+app.post('/admin/toggle-status/:id', authAdmin, wrap(async (req, res) => {
   const license = await License.findById(req.params.id);
   if (!license) return res.status(404).json({ ok: false, msg: 'Not found' });
   license.status = license.status === 'active' ? 'blocked' : 'active';
   await license.save();
   res.json({ ok: true, status: license.status });
-});
+}));
 
 // Device ID Reset (agar customer PC change kare)
-app.post('/admin/reset-device/:id', authAdmin, async (req, res) => {
+app.post('/admin/reset-device/:id', authAdmin, wrap(async (req, res) => {
   await License.findByIdAndUpdate(req.params.id, { deviceId: null });
   res.json({ ok: true, msg: 'Device unlocked' });
-});
+}));
 
 // Key Delete karein
-app.delete('/admin/delete/:id', authAdmin, async (req, res) => {
+app.delete('/admin/delete/:id', authAdmin, wrap(async (req, res) => {
   await License.findByIdAndDelete(req.params.id);
   res.json({ ok: true, msg: 'Key deleted' });
-});
+}));
 
 // Admin UI route
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// Answer failed requests with JSON so the admin panel can show the reason
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return next(err);
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ ok: false, msg: 'Database not connected. Check MONGO_URI.' });
+  }
+  res.status(err.status || 500).json({ ok: false, msg: 'Server Error' });
 });
 
 const PORT = process.env.PORT || 3000;
